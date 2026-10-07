@@ -88,7 +88,88 @@ def integer(value):
     return int(value, 16) if value.lower().startswith('0x') else int(value, 10)
 
 
+def prompt_value(label, default=None, validate=None):
+    while True:
+        entered = input(label + (f' [{default}]' if default is not None else '') + ': ').strip()
+        value = entered or default
+        if value is None:
+            print('Please enter a value.')
+            continue
+        try:
+            if validate:
+                validate(value)
+            return value
+        except (ValueError, OSError) as error:
+            print(f'Please check your input: {error}')
+
+
+def file_path(value):
+    path = Path(value).expanduser()
+    if not path.is_file():
+        raise ValueError('Enter the path to an existing file, without surrounding quotes')
+    return path
+
+
+def interactive_arguments():
+    print('\nG5LIVE Crypto Lab Tool — start here')
+    print('1. Hash a file / verify a digest\n2. Encrypt a file (AES-CBC)\n3. Decrypt a file (AES-CBC)\n4. Decrypt textbook RSA (known prime factors)\n5. Modify a CBC token IV\n0. Exit')
+    while True:
+        choice = input('Choose an operation [1]: ').strip() or '1'
+        if choice in ('0', 'q', 'quit', 'exit'):
+            return None
+        if choice in ('1', '2', '3', '4', '5'):
+            break
+        print('Choose a number from 0 to 5.')
+    if choice == '1':
+        filename = prompt_value('File path to hash', validate=file_path)
+        print('Algorithms: ' + ', '.join(HASH_ALGORITHMS))
+        while True:
+            algorithm = prompt_value('Algorithm', 'sha256').lower()
+            if algorithm in HASH_ALGORITHMS:
+                break
+            print('Choose one of the listed algorithms.')
+        expected = input('Expected hex digest (Enter to calculate only): ').strip()
+        return ['hash', '--input', str(file_path(filename)), '--algorithm', algorithm] + (['--expected', expected] if expected else [])
+    if choice in ('2', '3'):
+        print('Use a raw binary key file of 16, 24 or 32 bytes. The key is not a password or hex text.')
+        filename = prompt_value('Plaintext file path' if choice == '2' else 'Binary ciphertext file path', validate=file_path)
+        key = prompt_value('Raw binary key file path', validate=file_path)
+        iv = input('IV in hex (Enter for a fresh random IV): ').strip() if choice == '2' else prompt_value('IV in hex')
+        print('Result data_base64 contains encoded output bytes; iv_hex contains the IV. Decode data_base64 to a binary file before using it as a decryption input.')
+        return ['aes-encrypt' if choice == '2' else 'aes-decrypt', '--input', str(file_path(filename)), '--key-file', str(file_path(key))] + (['--iv-hex', iv] if iv else [])
+    if choice == '4':
+        print('Textbook RSA only: no automatic factoring or OAEP/PKCS#1 padding removal. Integers may be decimal or 0x-prefixed hex.')
+        result = ['rsa']
+        for name in ('p', 'q', 'e', 'ciphertext'):
+            result += ['--' + name, prompt_value(name, validate=integer)]
+        return result
+    print('Token layout must be IV followed by ciphertext. Replacement applies only inside the first plaintext block.')
+    while True:
+        encoding = prompt_value('Token encoding', 'hex').lower()
+        if encoding in ('hex', 'base64'):
+            break
+        print('Choose hex or base64.')
+    return ['flip-iv', '--token', prompt_value('Token'), '--encoding', encoding,
+            '--offset', prompt_value('Byte offset', '0', validate=int),
+            '--original-hex', prompt_value('Original plaintext bytes in hex'),
+            '--replacement-hex', prompt_value('Replacement plaintext bytes in hex')]
+
+
 def main(argv=None):
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    interactive = not arguments
+    if interactive:
+        try:
+            arguments = interactive_arguments()
+            if arguments is None:
+                return 0
+        except EOFError:
+            print('Input ended. Run with --help for command-line usage.', file=sys.stderr)
+            return 0
+        except KeyboardInterrupt:
+            print('\nCancelled.', file=sys.stderr)
+            return 130
+
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     rsa = commands.add_parser('rsa', help='Textbook RSA with supplied prime factors (no padding)')
@@ -109,7 +190,7 @@ def main(argv=None):
     hashing.add_argument('--input', type=Path, required=True)
     hashing.add_argument('--algorithm', choices=HASH_ALGORITHMS, default='sha256')
     hashing.add_argument('--expected', help='Expected hexadecimal digest; mismatch exits with code 1')
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments)
     try:
         if args.command == 'hash':
             digest = hash_file(args.input, args.algorithm)
@@ -119,7 +200,7 @@ def main(argv=None):
                 if len(expected) != len(digest):
                     raise ValueError('Expected digest has the wrong length for this algorithm')
                 result['matches'] = hmac.compare_digest(digest, expected)
-                print(json.dumps(result))
+                print(json.dumps(result, indent=2 if interactive else None))
                 return 0 if result['matches'] else 1
         elif args.command == 'rsa':
             result = {'plaintext_hex': rsa_decrypt(args.p, args.q, args.e, args.ciphertext).hex()}
@@ -132,7 +213,7 @@ def main(argv=None):
             token = flip_iv(decode(args.token, args.encoding), args.offset,
                             decode(args.original_hex, 'hex'), decode(args.replacement_hex, 'hex'))
             result = {'token': token.hex() if args.encoding == 'hex' else base64.b64encode(token).decode()}
-        print(json.dumps(result))
+        print(json.dumps(result, indent=2 if interactive else None))
         return 0
     except (ValueError, OSError) as exc:
         print(f'Error: {exc}', file=sys.stderr)
