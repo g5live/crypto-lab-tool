@@ -72,6 +72,30 @@ The token must contain `IV || ciphertext`. This example changes an assumed first
 python -m unittest discover -v
 ```
 
-The original room-specific scripts were consolidated and sanitised. Embedded keys, room answers and the former online guessing workflow were removed.
+The reusable tool has no embedded room answers and makes no network requests. Separate room-specific practice scripts remain local reference material; they are not imported or run by the tool.
 
 Part of the G5LIVE app family. See the [brand guide](assets/brand/BRAND.md) and [release-readiness notes](docs/RELEASE_READINESS.md).
+
+## Repeating-key XOR exercises
+
+The menu now includes applying a supplied XOR key, deriving key bytes from assumed known text, and generating practice messages. These operations work offline. Your separate room scripts are left unchanged.
+
+```bash
+# Apply a supplied text key (the same operation encrypts and decrypts)
+python crypto_tool.py xor --data-hex 030015070a --key-text key
+
+# Recover key positions using a known prefix and assumed key length
+python crypto_tool.py xor-recover --data-hex 030015070a --known-text hello --key-length 3
+
+# Generate a 40-character ASCII message with a five-character key
+python crypto_tool.py xor-practice --characters 40 --key-length 5 --prefix LAB:
+
+# Alternatively choose ciphertext hex length; include answers for a worked example
+python crypto_tool.py xor-practice --hex-length 80 --key-length 6 --show-answer
+```
+
+Two hex digits represent one byte. Generated messages and keys use ASCII, so one character is one byte; UTF-8 text supplied to other modes can use more than one byte per character. Hex input allows whitespace, which is not counted as hex digits. Message lengths include the known prefix. Inputs and generated messages are limited to 65,536 bytes.
+
+Recovery shows unknown key positions as `??`; it decrypts the full message only when every key position has been derived. Contradictory assumptions are rejected. A complete candidate key still depends on your supplied text, offset and key length; readable output is not proof it is correct. Automatic searching for unknown characters is not included yet.
+
+Practice answers are omitted unless `--show-answer` is selected. Each run generates a fresh exercise; save the output if needed. Repeating-key XOR is for learning, not protecting personal information.

@@ -7,6 +7,7 @@ import hmac
 import json
 import sys
 from pathlib import Path
+from xor_lab import read_hex, xor_bytes, describe_bytes, recover_key, generate_practice
 
 
 def crypto():
@@ -112,14 +113,34 @@ def file_path(value):
 
 def interactive_arguments():
     print('\nG5LIVE Crypto Lab Tool — start here')
-    print('1. Hash a file / verify a digest\n2. Encrypt a file (AES-CBC)\n3. Decrypt a file (AES-CBC)\n4. Decrypt textbook RSA (known prime factors)\n5. Modify a CBC token IV\n0. Exit')
+    print('1. Hash a file / verify a digest\n2. Encrypt a file (AES-CBC)\n3. Decrypt a file (AES-CBC)\n4. Decrypt textbook RSA (known prime factors)\n5. Modify a CBC token IV\n6. Apply a repeating XOR key\n7. Recover XOR key bytes from known text\n8. Generate an XOR practice message\n0. Exit')
     while True:
         choice = input('Choose an operation [1]: ').strip() or '1'
         if choice in ('0', 'q', 'quit', 'exit'):
             return None
-        if choice in ('1', '2', '3', '4', '5'):
+        if choice in ('1', '2', '3', '4', '5', '6', '7', '8'):
             break
-        print('Choose a number from 0 to 5.')
+        print('Choose a number from 0 to 8.')
+    if choice == '6':
+        print('XOR uses the same operation to encrypt and decrypt. Two hex digits represent one byte.')
+        return ['xor', '--data-hex', prompt_value('Data in hex', validate=read_hex),
+                '--key-text', prompt_value('Repeating key as text')]
+    if choice == '7':
+        print('Known text is an assumption. Key length and position are measured in bytes.')
+        return ['xor-recover', '--data-hex', prompt_value('Ciphertext in hex', validate=read_hex),
+                '--known-text', prompt_value('Known text'),
+                '--key-length', prompt_value('Repeating key length in bytes', '5', validate=int),
+                '--offset', prompt_value('Known text byte offset', '0', validate=int)]
+    if choice == '8':
+        print('ASCII practice messages: one character = one byte = two hex digits.')
+        print('Answers are hidden unless you choose to show them.')
+        length = prompt_value('Message length in characters', '40', validate=int)
+        key_length = prompt_value('Key length in characters', '5', validate=int)
+        prefix = prompt_value('Known message prefix', 'LAB:')
+        alphabet = prompt_value('Key characters: letters, digits or alphanumeric', 'alphanumeric')
+        show = input('Show the key and original message? [y/N]: ').strip().lower() == 'y'
+        return ['xor-practice', '--characters', length, '--key-length', key_length,
+                '--prefix', prefix, '--alphabet', alphabet] + (['--show-answer'] if show else [])
     if choice == '1':
         filename = prompt_value('File path to hash', validate=file_path)
         print('Algorithms: ' + ', '.join(HASH_ALGORITHMS))
@@ -190,9 +211,44 @@ def main(argv=None):
     hashing.add_argument('--input', type=Path, required=True)
     hashing.add_argument('--algorithm', choices=HASH_ALGORITHMS, default='sha256')
     hashing.add_argument('--expected', help='Expected hexadecimal digest; mismatch exits with code 1')
+    xor = commands.add_parser('xor', help='Encrypt or decrypt bytes with a repeating XOR key')
+    xor.add_argument('--data-hex', required=True, help='Input bytes as hex pairs')
+    keys = xor.add_mutually_exclusive_group(required=True)
+    keys.add_argument('--key-text', help='Key text, encoded as UTF-8')
+    keys.add_argument('--key-hex', help='Key bytes as hex pairs')
+    recovery = commands.add_parser('xor-recover', help='Derive XOR key bytes from assumed known text')
+    recovery.add_argument('--data-hex', required=True)
+    recovery.add_argument('--known-text', required=True)
+    recovery.add_argument('--key-length', type=int, required=True, help='Repeating key length in bytes')
+    recovery.add_argument('--offset', type=int, default=0, help='Known text position in bytes (default: 0)')
+    practice = commands.add_parser('xor-practice', help='Generate an offline repeating-key XOR exercise')
+    lengths = practice.add_mutually_exclusive_group(required=True)
+    lengths.add_argument('--characters', type=int, help='ASCII message characters, including the prefix')
+    lengths.add_argument('--hex-length', type=int, help='Ciphertext hex digits; must be a positive even number')
+    practice.add_argument('--key-length', type=int, default=5, help='ASCII key characters (default: 5)')
+    practice.add_argument('--prefix', default='LAB:', help='Known ASCII prefix (default: LAB:)')
+    practice.add_argument('--alphabet', choices=('letters', 'digits', 'alphanumeric'), default='alphanumeric')
+    practice.add_argument('--show-answer', action='store_true', help='Include the key and original message')
     args = parser.parse_args(arguments)
     try:
-        if args.command == 'hash':
+        if args.command == 'xor':
+            data = read_hex(args.data_hex)
+            key = args.key_text.encode('utf-8') if args.key_text is not None else read_hex(args.key_hex)
+            result = {'output': describe_bytes(xor_bytes(data, key)), 'key_length_bytes': len(key)}
+        elif args.command == 'xor-recover':
+            result = recover_key(read_hex(args.data_hex), args.known_text.encode('utf-8'), args.key_length, args.offset)
+        elif args.command == 'xor-practice':
+            if args.hex_length is not None and (args.hex_length <= 0 or args.hex_length % 2):
+                raise ValueError('Hex length must be positive and even: two hex digits represent one byte')
+            length = args.characters if args.characters is not None else args.hex_length // 2
+            plain, key, ciphertext = generate_practice(length, args.key_length, args.prefix, args.alphabet)
+            result = {'ciphertext_hex': ciphertext.hex(), 'message_characters': len(plain),
+                      'ciphertext_bytes': len(ciphertext), 'hex_digits': len(ciphertext) * 2,
+                      'key_length_characters': len(key), 'known_prefix': args.prefix,
+                      'note': 'Repeating-key XOR learning exercise, not secure message encryption. Save this ciphertext if you want to return to it; a fresh run creates a new exercise.'}
+            if args.show_answer:
+                result['answer'] = {'key_text': key.decode('ascii'), 'plaintext': plain.decode('ascii')}
+        elif args.command == 'hash':
             digest = hash_file(args.input, args.algorithm)
             result = {'algorithm': args.algorithm, 'digest': digest}
             if args.expected is not None:
