@@ -1,10 +1,10 @@
-<img src="assets/brand/g5live.svg" width="480" alt="G5LIVE — Build · Understand · Apply">
+<img src="assets/brand/g5_boot.jpg" width="480" alt="G5LIVE — Boot · Create · Deploy">
 
 # Crypto Lab Tool
 
 An offline Python tool that grew from my TryHackMe cryptography exercises. It brings RSA, AES-CBC, IV modification and file hashing into one place so I can understand the operations and check the results.
 
-**Build · Understand · Apply.** The current RSA/CBC modes are learning exercises. Authenticated file encryption is still planned; use established tools for protecting personal documents.
+**Boot · Create · Deploy.** The current RSA/CBC modes are learning exercises. Authenticated file encryption is still planned; use established tools for protecting personal documents.
 
 ## Get started
 
